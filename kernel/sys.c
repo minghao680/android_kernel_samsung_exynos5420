@@ -1348,6 +1348,11 @@ SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 		errno = -EFAULT;
 	if (!errno && override_architecture(name))
 		errno = -EFAULT;
+	if (!errno && !strncmp(current->comm, "droidspaces", 11)) {
+		static const char ds_rel[] = "3.10.113-Deathly-1.0-DroidSpaces+";
+		if (copy_to_user(name->release, ds_rel, sizeof(ds_rel)))
+			errno = -EFAULT;
+	}
 	return errno;
 }
 
