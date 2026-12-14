@@ -1,0 +1,129 @@
+name: Build klimtlte DroidSpaces Kernel
+
+on:
+  push:
+    branches:
+      - lineage-18.1-droidspaces
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - lineage-18.1-droidspaces
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Kernel defconfig target'
+        required: false
+        default: 'klimtlte_droidspaces_defconfig'
+        type: string
+      create_release:
+        description: 'Publish GitHub Release with build artifacts'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build zImage & AnyKernel3
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev lzop xz-utils cpio zip make gcc libc6-dev
+
+      - name: Clone AOSP GCC 4.9 toolchain
+        run: |
+          git clone --depth=1 \
+            https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git \
+            "$RUNNER_TEMP/gcc-4.9"
+
+      - name: Configure and build zImage
+        env:
+          DEFCONFIG: ${{ inputs.defconfig || 'klimtlte_droidspaces_defconfig' }}
+        run: |
+          export ARCH=arm
+          export SUBARCH=arm
+          export CROSS_COMPILE="$RUNNER_TEMP/gcc-4.9/bin/arm-linux-androideabi-"
+          HOST_CFLAGS="-fcommon -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
+
+          make HOSTCFLAGS="$HOST_CFLAGS" "$DEFCONFIG"
+          make -j"$(nproc)" HOSTCFLAGS="$HOST_CFLAGS" zImage
+
+          test -f arch/arm/boot/zImage
+          ls -lh arch/arm/boot/zImage
+          sha256sum arch/arm/boot/zImage
+
+      - name: Package AnyKernel3 zip and artifacts
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          mkdir -p dist
+          cp arch/arm/boot/zImage dist/zImage
+          cp .config dist/kernel.config
+
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$RUNNER_TEMP/AnyKernel3"
+          cat > "$RUNNER_TEMP/AnyKernel3/anykernel.sh" << 'EOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=klimtlte DroidSpaces Kernel (Linux 3.4.113)
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=klimtlte
+          device.name2=klimtltexx
+          device.name3=klimtltezh
+          device.name4=klimtltechn
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          ### AnyKernel install
+          block=/dev/block/platform/dw_mmc.0/by-name/BOOT;
+          is_slot_device=0;
+          ramdisk_compression=auto;
+          patch_vbmeta_flag=auto;
+
+          . tools/ak3-core.sh;
+
+          dump_boot;
+          write_boot;
+          EOF
+          chmod 755 "$RUNNER_TEMP/AnyKernel3/anykernel.sh"
+          cp arch/arm/boot/zImage "$RUNNER_TEMP/AnyKernel3/zImage"
+
+          (
+            cd "$RUNNER_TEMP/AnyKernel3"
+            zip -r9 "$GITHUB_WORKSPACE/dist/klimtlte-droidspaces-${SHORT_SHA}.zip" . -x ".git*" -x "README.md"
+          )
+
+          (
+            cd dist
+            sha256sum zImage kernel.config "klimtlte-droidspaces-${SHORT_SHA}.zip" > SHA256SUMS.txt
+          )
+          ls -lh dist/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: klimtlte-droidspaces-kernel-${{ github.sha }}
+          path: dist/
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
