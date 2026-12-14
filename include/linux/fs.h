@@ -2127,6 +2127,11 @@ extern struct file *file_open_root(struct dentry *, struct vfsmount *,
 extern struct file * dentry_open(struct dentry *, struct vfsmount *, int,
 				 const struct cred *);
 extern int filp_close(struct file *, fl_owner_t id);
+#ifdef CONFIG_KSU
+struct filename {
+	const char *name;
+};
+#endif
 extern char * getname(const char __user *);
 
 /* fs/ioctl.c */

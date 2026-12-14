@@ -33,6 +33,8 @@ jobs:
     steps:
       - name: Checkout kernel source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Install build dependencies
         run: |
@@ -54,8 +56,12 @@ jobs:
           export CROSS_COMPILE="$RUNNER_TEMP/gcc-4.9/bin/arm-linux-androideabi-"
           HOST_CFLAGS="-fcommon -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types"
 
+          git -C KernelSU fetch --unshallow || true
           make HOSTCFLAGS="$HOST_CFLAGS" "$DEFCONFIG"
-          make -j"$(nproc)" HOSTCFLAGS="$HOST_CFLAGS" zImage
+          make -j"$(nproc)" HOSTCFLAGS="$HOST_CFLAGS" \
+            KSU_RUNNER_LD="$RUNNER_TEMP/gcc-4.9/bin/arm-linux-androideabi-ld.bfd" \
+            KSU_RUNNER_LDFLAGS="-static -nostdlib -e _start --gc-sections -s -z max-page-size=0x10000" \
+            zImage
 
           test -f arch/arm/boot/zImage
           ls -lh arch/arm/boot/zImage
